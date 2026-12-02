@@ -1,11 +1,14 @@
 # TickStream
 
-**Consolidated crypto order book in Go with measured end-to-end apply latency
-and a wait-free read path.**
+**Real-time consolidated crypto order book in Go: Coinbase + Kraken Level-2
+websocket feeds merged into one best bid/offer (NBBO), with measured
+end-to-end apply latency and a wait-free read path.**
 
 [![CI](https://github.com/nyaungnicholas-wq/tickstream/actions/workflows/ci.yml/badge.svg)](https://github.com/nyaungnicholas-wq/tickstream/actions)
 ![Go](https://img.shields.io/badge/go-1.24+-00ADD8?logo=go)
 ![License](https://img.shields.io/badge/license-MIT-blue)
+
+![TickStream live dashboard: consolidated BTC/USD bid and ask, per-venue depth for Coinbase and Kraken, imbalance signals and apply latency](docs/screenshot.png)
 
 TickStream ingests live Level-2 order-book feeds from **Coinbase Exchange**
 and **Kraken**, reconstructs each venue's book correctly (snapshot +
@@ -88,6 +91,25 @@ Two non-obvious failure modes are designed in, not patched later:
 Details: [docs/architecture.md](docs/architecture.md).
 
 ## Quick start
+
+Prerequisites: Go 1.24 or newer, git, and outbound internet access to the
+public Coinbase and Kraken websocket feeds. No API keys or environment
+variables are needed (the feeds are unauthenticated). `make` and
+`golangci-lint` are optional.
+
+```sh
+git clone https://github.com/nyaungnicholas-wq/tickstream.git
+cd tickstream
+go test ./...                 # offline: runs against testdata/ fixtures
+go run ./cmd/tickstreamd      # live NBBO status line every second
+```
+
+While the daemon runs, open the dashboard at <http://127.0.0.1:8321>
+(change with `-http`, disable with `-http ""`). Other flags: `-venues`,
+`-coinbase-symbol`, `-kraken-symbol`, `-depth`, `-capture-dir`; see
+`go run ./cmd/tickstreamd -h`.
+
+With make:
 
 ```sh
 make build        # → bin/tickstreamd
@@ -237,6 +259,25 @@ throwaway M0.5 `probe`); all logic lives in `internal/` (`model`, `book`,
 `feed.Feed` (decode + subscribe + resync signal) and add its integrity rule
 to the engine — the books, consolidator, and snapshot path are venue-agnostic.
 
+## Project structure
+
+```
+cmd/
+  tickstreamd/        daemon: feeds -> engine -> status line + dashboard
+  tickstream-bench/   open-loop apply-latency harness
+  tapestat/, tcastudy/  tape integrity check and execution-cost study
+  probe/              throwaway feed probe
+internal/
+  feed/               coinbase, kraken decoders; wsutil, jsonx helpers
+  book/ checksum/     per-venue L2 book and Kraken CRC32
+  engine/ consolidate/ signals/ snapshot/   single writer, NBBO, signals, published view
+  httpapi/            dashboard (dashboard.html) on -http
+  bench/ capture/ execcost/ metrics/ model/
+docs/                 architecture, benchmarks, microprice, TCA
+scripts/              capture.ps1, analyze_tca.py
+testdata/             recorded feed fixtures for offline tests
+```
+
 ## Testing
 
 `testdata/` fixtures drive the decoders offline; the Kraken checksum test
@@ -259,6 +300,13 @@ Capture/replay for reproducible benches · offline micro-price fit → live
 `g(I,S)` lookup · more venues (Binance `U`/`u` straddle, OKX `seqId`) ·
 seqlock/ring-buffer read-path comparison · Rust hot-path rewrite benchmarked
 head-to-head on the same harness · per-symbol engine sharding.
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a PR, run
+`go vet ./...`, `go test -race ./...` and `golangci-lint run` (CI runs the
+same). Latency claims must come from `cmd/tickstream-bench` with its
+hardware disclosure, not from `-race` builds.
 
 ## License
 
