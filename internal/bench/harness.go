@@ -18,6 +18,7 @@ package bench
 
 import (
 	"fmt"
+	"io"
 	"runtime"
 	"time"
 
@@ -44,10 +45,11 @@ const (
 
 // ApplyConfig configures the headline benchmark.
 type ApplyConfig struct {
-	Rate    int  // target events/second
-	Samples int  // recorded events (after warm-up)
-	Warmup  int  // discarded warm-up events
-	Mode    Mode // intended | corrected
+	Rate    int       // target events/second
+	Samples int       // recorded events (after warm-up)
+	Warmup  int       // discarded warm-up events
+	Mode    Mode      // intended | corrected
+	Replay  io.Reader // optional tapestat replay stream, decoded before timing
 }
 
 // histogram bounds: 1ns .. 60s at 3 significant figures (~0.1% precision).
@@ -60,16 +62,23 @@ func newHist() *hdrhistogram.Histogram {
 // at cfg.Rate. Decode is excluded by design: the metric starts where a frame
 // has just been decoded (spec §9.1).
 func RunApply(cfg ApplyConfig) (*hdrhistogram.Histogram, error) {
-	if cfg.Rate <= 0 || cfg.Samples <= 0 {
-		return nil, fmt.Errorf("bench: rate and samples must be positive")
+	if cfg.Rate <= 0 || cfg.Samples <= 0 || cfg.Warmup < 0 {
+		return nil, fmt.Errorf("bench: rate and samples must be positive and warm-up non-negative")
 	}
 	total := cfg.Warmup + cfg.Samples
-	events := generateEvents(total)
+	feed, err := loadFeed(cfg.Replay, total)
+	if err != nil {
+		return nil, err
+	}
+	events := feed.events
 
 	pub := &snapshot.Publisher{}
 	resyncs := 0
-	eng := engine.New(pub, []model.Venue{model.Kraken},
-		map[model.Venue]func(){model.Kraken: func() { resyncs++ }}, 10)
+	callbacks := make(map[model.Venue]func())
+	for _, venue := range feed.venues {
+		callbacks[venue] = func() { resyncs++ }
+	}
+	eng := engine.New(pub, feed.venues, callbacks, feed.depth)
 
 	hist := newHist()
 	interval := time.Duration(int64(time.Second) / int64(cfg.Rate))
@@ -110,7 +119,7 @@ func RunApply(cfg ApplyConfig) (*hdrhistogram.Histogram, error) {
 		}
 	}
 	if resyncs > 0 {
-		return nil, fmt.Errorf("bench: %d resync(s) fired during replay — generated checksums are broken, results invalid", resyncs)
+		return nil, fmt.Errorf("bench: %d resync(s) fired during replay, results invalid", resyncs)
 	}
 	if dropped > 0 {
 		return nil, fmt.Errorf("bench: %d sample(s) exceeded the histogram's trackable range — size it up", dropped)

@@ -19,6 +19,27 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "replay" {
+		fs := flag.NewFlagSet("tapestat replay", flag.ContinueOnError)
+		dir := fs.String("dir", "", "capture directory to replay (required)")
+		run := fs.String("run", "", "run id (required for multiple runs)")
+		if err := fs.Parse(os.Args[2:]); err != nil {
+			if err == flag.ErrHelp {
+				return
+			}
+			os.Exit(2)
+		}
+		if *dir == "" || fs.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "usage: tapestat replay -dir DIR [-run ID]")
+			os.Exit(2)
+		}
+		if err := replay(*dir, *run, os.Stdout, func(t time.Time) { time.Sleep(time.Until(t)) }); err != nil {
+			fmt.Fprintf(os.Stderr, "tapestat replay: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	dir := flag.String("dir", "", "capture directory to inspect (required)")
 	run := flag.String("run", "", "inspect only this run id (default: all)")
 	flag.Parse()
