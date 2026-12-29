@@ -19,6 +19,7 @@ import (
 func main() {
 	var (
 		rate        = flag.Int("rate", 5_000, "apply replay target rate (events/second)")
+		replay      = flag.Bool("replay", false, "read tapestat replay JSON Lines from stdin instead of generating events")
 		samples     = flag.Int("samples", 200_000, "recorded apply samples (after warm-up)")
 		warmup      = flag.Int("warmup", 20_000, "warm-up events (discarded)")
 		readSamples = flag.Int("read-samples", 1_000_000, "read-path samples")
@@ -37,6 +38,9 @@ func main() {
 	}
 
 	cfg := bench.ApplyConfig{Rate: *rate, Samples: *samples, Warmup: *warmup, Mode: bench.Mode(*mode)}
+	if *replay {
+		cfg.Replay = os.Stdin
+	}
 
 	fmt.Printf("running apply benchmark: %d events at %d/s (%s mode)…\n", *samples, *rate, *mode)
 	applyHist, err := bench.RunApply(cfg)

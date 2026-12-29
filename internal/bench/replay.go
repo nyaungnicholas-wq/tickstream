@@ -1,11 +1,65 @@
 package bench
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"slices"
 
+	"github.com/nyaungnicholas-wq/tickstream/internal/capture"
 	"github.com/nyaungnicholas-wq/tickstream/internal/checksum"
 	"github.com/nyaungnicholas-wq/tickstream/internal/model"
 )
+
+type applyFeed struct {
+	events []model.Event
+	venues []model.Venue
+	depth  int
+}
+
+// loadFeed reads just the warm-up and measured book events. The engine does
+// not publish on trades, so counting them would measure a no-op.
+func loadFeed(r io.Reader, n int) (applyFeed, error) {
+	if r == nil {
+		return applyFeed{generateEvents(n), []model.Venue{model.Kraken}, 10}, nil
+	}
+	dec := json.NewDecoder(r)
+	f := applyFeed{events: make([]model.Event, 0, n)}
+	var id string
+	for len(f.events) < n {
+		var rec capture.StreamRecord
+		if err := dec.Decode(&rec); err != nil {
+			return applyFeed{}, fmt.Errorf("bench: replay read %d of %d book events: %w", len(f.events), n, err)
+		}
+		if rec.Gap != 0 {
+			return applyFeed{}, fmt.Errorf("bench: replay lost %d events", rec.Gap)
+		}
+		if rec.Wall.IsZero() || rec.Event.Symbol == "" {
+			return applyFeed{}, fmt.Errorf("bench: missing replay timestamp or event symbol")
+		}
+		if id == "" {
+			id, f.depth = rec.RunID, rec.Depth
+		}
+		if id == "" || rec.RunID != id || f.depth <= 0 || rec.Depth != f.depth {
+			return applyFeed{}, fmt.Errorf("bench: replay requires a single run with a consistent positive depth")
+		}
+		ev := rec.Event
+		if ev.Kind == model.KindTrade {
+			continue
+		}
+		if ev.Kind != model.KindSnapshot && ev.Kind != model.KindUpdate {
+			return applyFeed{}, fmt.Errorf("bench: unknown replay event kind %d", ev.Kind)
+		}
+		if !slices.Contains(f.venues, ev.Venue) {
+			if ev.Kind != model.KindSnapshot {
+				return applyFeed{}, fmt.Errorf("bench: replay update before snapshot for %s", ev.Venue)
+			}
+			f.venues = append(f.venues, ev.Venue)
+		}
+		f.events = append(f.events, ev)
+	}
+	return f, nil
+}
 
 // generateEvents builds a deterministic replayed Kraken feed: one snapshot
 // establishing a 10-level book, then updates that overwrite one level's qty

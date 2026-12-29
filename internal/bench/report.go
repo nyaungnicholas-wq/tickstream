@@ -48,6 +48,9 @@ func PrintReport(w io.Writer, d Disclosure, cfg ApplyConfig, results []Result) e
 	ew.printf("  Go:         %s   GOMAXPROCS=%d\n", d.GoVersion, d.GOMAXPROCS)
 	ew.printf("  -race:      off (enforced)\n")
 	ew.printf("  idle:       %v (operator-attested)\n", d.Idle)
+	if cfg.Replay != nil {
+		ew.printf("  input:      tapestat replay (book events only)\n")
+	}
 	ew.printf("  replay:     %d events/s target, %d samples (+%d warm-up, discarded)\n",
 		cfg.Rate, cfg.Samples, cfg.Warmup)
 	ew.printf("  CO mode:    %s\n\n", cfg.Mode)

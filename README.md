@@ -208,6 +208,26 @@ python scripts/analyze_tca.py tca.csv                                  # chart i
 
 Method, caveats, fee provenance and results: **[docs/TCA.md](docs/TCA.md)**.
 
+### Replay a capture offline
+
+```bash
+go run ./cmd/tapestat replay -dir ./capture > run.jsonl
+make bench-e2e BENCH_ARGS="-replay -warmup=100 -samples=1000 -idle=false" < run.jsonl
+```
+
+Select a single run with `-run ID` if the directory contains several.
+The first record is due immediately. Later records follow their recorded
+`Wall` offsets from the first, so slow output does not shift the schedule.
+Each JSON line contains `RunID`, `Depth`, `Wall`, `Gap` and `Event`. Check the
+command's exit status before using the file. A truncated tail fails the replay.
+
+The apply benchmark reads the requested warm-up and sample counts from
+stdin before timing begins, then drives the engine at `-rate` as usual.
+Trades stay in the stream but do not count toward book samples. The example
+needs 1,100 book events. A gap, a change of run or depth, an update before a
+venue's first snapshot, or too few events fails the benchmark. Omit
+`-replay` to use the generated feed.
+
 ## Performance / benchmarks
 
 Methodology first, numbers second — that order is the point.
@@ -291,12 +311,12 @@ and a compile-only bench smoke (never recorded as results).
 
 L3/per-order books · matching engine · more than 2 venues · FIX ·
 authenticated feeds · clock-skew correction across venues · live micro-price
-(offline fit is a stretch goal) · capture/replay tooling (M6) · the brief
+(offline fit is a stretch goal) · the brief
 staleness window between a dropped frame and its resync snapshot.
 
 ## Roadmap (v2 ideas)
 
-Capture/replay for reproducible benches · offline micro-price fit → live
+Offline micro-price fit → live
 `g(I,S)` lookup · more venues (Binance `U`/`u` straddle, OKX `seqId`) ·
 seqlock/ring-buffer read-path comparison · Rust hot-path rewrite benchmarked
 head-to-head on the same harness · per-symbol engine sharding.

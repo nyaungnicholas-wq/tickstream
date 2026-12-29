@@ -57,6 +57,14 @@ type Record struct {
 	Event model.Event
 }
 
+// StreamRecord carries the run metadata needed to apply a JSON Lines replay
+// at the same book depth as the capture. It does not change the on-disk format.
+type StreamRecord struct {
+	RunID string
+	Depth int
+	Record
+}
+
 // Writer is an append-only recorder that writes model.Event values to disk.
 type Writer struct {
 	cfg     Config

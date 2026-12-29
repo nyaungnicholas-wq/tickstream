@@ -22,7 +22,7 @@ bench: ## micro-benchmarks (NEVER with -race; race timings are garbage)
 	$(GO) test -run=^$$ -bench=. -benchmem -count=10 ./...
 
 bench-e2e: ## the honest apply-latency harness (headline metric)
-	$(GO) run ./cmd/tickstream-bench
+	$(GO) run ./cmd/tickstream-bench $(BENCH_ARGS)
 
 build: ## build the daemon
 	$(GO) build -o $(BINDIR)/tickstreamd ./cmd/tickstreamd
